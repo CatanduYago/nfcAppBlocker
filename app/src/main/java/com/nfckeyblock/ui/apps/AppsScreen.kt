@@ -73,10 +73,19 @@ fun AppsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onSelectSuggested) { Text("Marcar sugeridas") }
+            val locked = state.selectedProfileIsActive
+            TextButton(onClick = onSelectSuggested, enabled = !locked) { Text("Marcar sugeridas") }
             TextButton(onClick = onToggleSystem) {
                 Text(if (state.showSystemApps) "Ocultar del sistema" else "Ver apps del sistema")
             }
+        }
+        if (state.selectedProfileIsActive) {
+            Text(
+                "El perfil de la sesión en curso no se puede modificar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
 
         LazyColumn(
@@ -95,7 +104,11 @@ fun AppsScreen(
                         )
                     },
                     trailingContent = {
-                        Switch(checked = checked, onCheckedChange = { onToggle(app.packageName, it) })
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = { onToggle(app.packageName, it) },
+                            enabled = !state.selectedProfileIsActive
+                        )
                     }
                 )
             }

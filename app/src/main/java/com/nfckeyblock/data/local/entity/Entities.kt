@@ -1,5 +1,6 @@
 package com.nfckeyblock.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -61,7 +62,14 @@ data class SessionEntity(
     val startedAt: Long,
     val endedAt: Long?,
     val endReason: String?,
-    val emergencyUnlockAt: Long?
+    val emergencyUnlockAt: Long?,
+    // Snapshot del perfil al iniciar la sesión. El bloqueo nunca lee el perfil en vivo.
+    @ColumnInfo(defaultValue = "''") val profileName: String = "",
+    @ColumnInfo(defaultValue = "''") val blockedPackagesCsv: String = "",
+    @ColumnInfo(defaultValue = "''") val blockedDomainsCsv: String = "",
+    @ColumnInfo(defaultValue = "1") val guardSystemSettings: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val blockWebDomains: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val autoEndMinutes: Int = 0
 )
 
 @Entity(

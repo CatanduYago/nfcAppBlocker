@@ -1,6 +1,7 @@
 package com.nfckeyblock.data.repository
 
 import com.nfckeyblock.data.local.dao.ProfileDao
+import com.nfckeyblock.data.local.dao.SessionDao
 import com.nfckeyblock.data.local.entity.ProfileEntity
 import com.nfckeyblock.domain.model.Profile
 import com.nfckeyblock.domain.repository.ProfileRepository
@@ -10,7 +11,19 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-class ProfileRepositoryImpl(private val dao: ProfileDao) : ProfileRepository {
+class ProfileLockedException(val profileId: Long) :
+    IllegalStateException("El perfil $profileId tiene una sesión activa y no se puede modificar")
+
+class ProfileRepositoryImpl(
+    private val dao: ProfileDao,
+    private val sessionDao: SessionDao
+) : ProfileRepository {
+
+    private suspend fun requireUnlocked(profileId: Long) {
+        if (profileId != 0L && sessionDao.getActive()?.profileId == profileId) {
+            throw ProfileLockedException(profileId)
+        }
+    }
 
     override fun observeProfiles(): Flow<List<Profile>> =
         dao.observeAll().flatMapLatest { entities ->
@@ -29,6 +42,7 @@ class ProfileRepositoryImpl(private val dao: ProfileDao) : ProfileRepository {
         dao.getById(id)?.toDomain(dao.blockedPackages(id).toSet())
 
     override suspend fun upsert(profile: Profile): Long {
+        requireUnlocked(profile.id)
         val id = dao.upsert(profile.toEntity())
         val resolvedId = if (id > 0) id else profile.id
         if (profile.blockedPackages.isNotEmpty() || profile.id != 0L) {
@@ -37,10 +51,15 @@ class ProfileRepositoryImpl(private val dao: ProfileDao) : ProfileRepository {
         return resolvedId
     }
 
-    override suspend fun delete(id: Long) = dao.delete(id)
+    override suspend fun delete(id: Long) {
+        requireUnlocked(id)
+        dao.delete(id)
+    }
 
-    override suspend fun setBlockedPackages(profileId: Long, packages: Set<String>) =
+    override suspend fun setBlockedPackages(profileId: Long, packages: Set<String>) {
+        requireUnlocked(profileId)
         dao.replaceBlocked(profileId, packages)
+    }
 
     /** Idempotente: se llama en cada arranque para que nunca haya cero perfiles. */
     override suspend fun ensureDefaultProfile(): Long {

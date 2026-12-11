@@ -35,7 +35,9 @@ class AppContainer(private val context: Context) {
     val notifications: Notifications by lazy { Notifications(context) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(context) }
 
-    val profileRepository: ProfileRepository by lazy { ProfileRepositoryImpl(database.profileDao()) }
+    val profileRepository: ProfileRepository by lazy {
+        ProfileRepositoryImpl(database.profileDao(), database.sessionDao())
+    }
     val cardRepository: CardRepository by lazy { CardRepositoryImpl(database.cardDao()) }
     val sessionRepository: SessionRepository by lazy {
         SessionRepositoryImpl(database.sessionDao(), database.profileDao())

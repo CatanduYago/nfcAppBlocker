@@ -13,11 +13,14 @@ import com.nfckeyblock.domain.model.BlockingState
 import com.nfckeyblock.ui.block.BlockActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Detector de app en primer plano.
@@ -42,13 +45,20 @@ class BlockingAccessibilityService : AccessibilityService() {
     @Volatile private var state: BlockingState = BlockingState()
     private var lastBlockedPackage: String? = null
     private var lastBlockAt = 0L
+    @Volatile private var recheckJob: Job? = null
     private var homePackages: Set<String> = emptySet()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         homePackages = HomePackages.resolve(this)
         app.container.sessionRepository.observeState()
-            .onEach { state = it }
+            .onEach { new ->
+                val before = state
+                state = new
+                val newSession = new.isBlocking &&
+                    (!before.isBlocking || new.session?.id != before.session?.id)
+                if (newSession) withContext(Dispatchers.Main.immediate) { checkForegroundNow() }
+            }
             .launchIn(scope)
         ServiceState.accessibilityRunning = true
         Log.i(TAG, "Servicio de bloqueo conectado")
@@ -61,23 +71,54 @@ class BlockingAccessibilityService : AccessibilityService() {
         if (!snapshot.isBlocking) return
 
         val pkg = ev.packageName?.toString()
-        when (val decision = BlockingPolicy.decide(
+        val decision = BlockingPolicy.decide(
             state = snapshot,
             foregroundPackage = pkg,
             foregroundClass = ev.className?.toString(),
             ownPackage = packageName,
             homePackages = homePackages
-        )) {
+        )
+        handle(decision, pkg, snapshot)
+    }
+
+    private fun handle(decision: BlockDecision, pkg: String?, snapshot: BlockingState) {
+        when (decision) {
             is BlockDecision.BlockApp -> block(decision.packageName)
             BlockDecision.DeflectSettings -> deflect()
             BlockDecision.Allow -> if (snapshot.blockWebDomains) checkBrowser(pkg, snapshot)
         }
     }
 
+    private fun checkForegroundNow() {
+        val snapshot = state
+        if (!snapshot.isBlocking) return
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
+        val decision = BlockingPolicy.decide(
+            state = snapshot,
+            foregroundPackage = pkg,
+            foregroundClass = root.className?.toString(),
+            ownPackage = packageName,
+            homePackages = homePackages
+        )
+        handle(decision, pkg, snapshot)
+    }
+
+    private fun scheduleRecheck() {
+        recheckJob?.cancel()
+        recheckJob = scope.launch {
+            delay(DEBOUNCE_MS + 100)
+            withContext(Dispatchers.Main.immediate) { checkForegroundNow() }
+        }
+    }
+
     private fun block(packageName: String) {
         val nowMs = SystemClock.elapsedRealtime()
         // Anti-rebote: al cubrir la app con BlockActivity se generan más eventos.
-        if (packageName == lastBlockedPackage && nowMs - lastBlockAt < DEBOUNCE_MS) return
+        if (packageName == lastBlockedPackage && nowMs - lastBlockAt < DEBOUNCE_MS) {
+            scheduleRecheck()
+            return
+        }
         lastBlockedPackage = packageName
         lastBlockAt = nowMs
 

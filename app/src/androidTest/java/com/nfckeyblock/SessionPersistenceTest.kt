@@ -56,6 +56,32 @@ class SessionPersistenceTest {
     }
 
     @Test
+    fun losCambiosAlPerfilNoAlteranLaInstantaneaDeLaSesion() = runTest {
+        val profileId = seedProfile()
+        val profile = checkNotNull(db.profileDao().getById(profileId))
+        repository.start(profileId)
+
+        db.profileDao().upsert(
+            profile.copy(
+                name = "Changed",
+                blockWebDomains = true,
+                blockedDomainsCsv = "example.com",
+                guardSystemSettings = false,
+                autoEndMinutes = 30
+            )
+        )
+        db.profileDao().replaceBlocked(profileId, setOf("com.changed"))
+
+        val state = repository.observeState().first()
+        assertThat(state.profileName).isEqualTo("Test")
+        assertThat(state.blockedPackages).containsExactly("com.instagram.android")
+        assertThat(state.blockedDomains).isEmpty()
+        assertThat(state.guardSystemSettings).isTrue()
+        assertThat(state.blockWebDomains).isFalse()
+        assertThat(state.session?.autoEndMinutes).isEqualTo(0)
+    }
+
+    @Test
     fun unaNuevaInstanciaDelRepositorioVeLaMismaSesion() = runTest {
         val profileId = seedProfile()
         repository.start(profileId)

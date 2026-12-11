@@ -65,14 +65,16 @@ fun ProfilesScreen(
                                     append("${profile.blockedPackages.size} apps")
                                     if (profile.autoEndMinutes > 0) append(" · máx ${profile.autoEndMinutes} min")
                                     if (profile.blockWebDomains) append(" · web")
+                                    if (profile.id == state.activeProfileId) append(" · sesión en curso")
                                 },
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
                         trailingContent = {
+                            val locked = profile.id == state.activeProfileId
                             Row {
-                                IconButton(onClick = { onEdit(profile) }) { Icon(Icons.Filled.Edit, "Editar") }
-                                IconButton(onClick = { onDelete(profile) }) { Icon(Icons.Filled.Delete, "Eliminar") }
+                                IconButton(onClick = { onEdit(profile) }, enabled = !locked) { Icon(Icons.Filled.Edit, "Editar") }
+                                IconButton(onClick = { onDelete(profile) }, enabled = !locked) { Icon(Icons.Filled.Delete, "Eliminar") }
                             }
                         }
                     )

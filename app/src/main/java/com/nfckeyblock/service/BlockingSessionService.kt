@@ -10,6 +10,7 @@ import com.nfckeyblock.NfcKeyBlockApp
 import com.nfckeyblock.domain.model.SessionEndReason
 import com.nfckeyblock.util.Notifications
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -54,9 +55,10 @@ class BlockingSessionService : LifecycleService() {
                 }
                 app.container.notifications.updateSession(state.profileName, session.startedAt)
 
-                val profile = app.container.profileRepository.getProfile(session.profileId)
-                val limit = profile?.autoEndMinutes ?: 0
-                if (limit > 0 && System.currentTimeMillis() - session.startedAt >= limit * 60_000L) {
+                val limit = session.autoEndMinutes
+                if (limit > 0) {
+                    val remaining = session.startedAt + limit * 60_000L - System.currentTimeMillis()
+                    if (remaining > 0) delay(remaining)
                     app.container.sessionRepository.end(SessionEndReason.TIMER)
                 }
             }

@@ -22,9 +22,13 @@ fun appViewModelFactory(container: AppContainer): ViewModelProvider.Factory = vi
             container.cardRepository
         )
     }
-    initializer { AppsViewModel(container.installedAppsRepository, container.profileRepository) }
+    initializer {
+        AppsViewModel(container.installedAppsRepository, container.profileRepository, container.sessionRepository)
+    }
     initializer { CardsViewModel(container.cardRepository, container.profileRepository, container.registerCard, container.cardCrypto) }
-    initializer { ProfilesViewModel(container.profileRepository, container.installedAppsRepository) }
+    initializer {
+        ProfilesViewModel(container.profileRepository, container.installedAppsRepository, container.sessionRepository)
+    }
     initializer { StatsViewModel(container.sessionRepository, container.installedAppsRepository) }
     initializer { SettingsViewModel(container.settingsRepository, container.sessionRepository) }
 }

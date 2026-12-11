@@ -12,10 +12,9 @@ import com.nfckeyblock.domain.repository.SessionRepository
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class SessionRepositoryImpl(
     private val sessionDao: SessionDao,
@@ -23,48 +22,58 @@ class SessionRepositoryImpl(
     private val now: () -> Long = System::currentTimeMillis
 ) : SessionRepository {
 
+    private val startLock = Mutex()
+
     /**
      * El estado vive en la base de datos, no en memoria. Esto es lo que hace que
      * cerrar la app desde recientes o matar el proceso no levante el bloqueo:
      * al reiniciarse el servicio vuelve a leer exactamente el mismo estado.
      */
     override fun observeState(): Flow<BlockingState> =
-        sessionDao.observeActive().flatMapLatest { session ->
-            if (session == null) flowOf(BlockingState())
-            else combine(
-                profileDao.observeById(session.profileId),
-                profileDao.observeBlockedPackages(session.profileId)
-            ) { profile, packages ->
-                BlockingState(
-                    session = ActiveSession(
-                        id = session.id,
-                        profileId = session.profileId,
-                        startedAt = session.startedAt,
-                        emergencyUnlockAt = session.emergencyUnlockAt
-                    ),
-                    profileName = profile?.name.orEmpty(),
-                    blockedPackages = packages.toSet(),
-                    blockedDomains = profile?.blockedDomainsCsv
-                        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty(),
-                    guardSystemSettings = profile?.guardSystemSettings ?: true,
-                    blockWebDomains = profile?.blockWebDomains ?: false
-                )
-            }
+        sessionDao.observeActive().map { session ->
+            if (session == null) BlockingState()
+            else BlockingState(
+                session = ActiveSession(
+                    id = session.id,
+                    profileId = session.profileId,
+                    startedAt = session.startedAt,
+                    emergencyUnlockAt = session.emergencyUnlockAt,
+                    autoEndMinutes = session.autoEndMinutes
+                ),
+                profileName = session.profileName,
+                blockedPackages = session.blockedPackagesCsv.csvToSet(),
+                blockedDomains = session.blockedDomainsCsv.csvToSet(),
+                guardSystemSettings = session.guardSystemSettings,
+                blockWebDomains = session.blockWebDomains
+            )
         }
 
+    private fun String.csvToSet(): Set<String> =
+        split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
     override suspend fun currentSession(): ActiveSession? = sessionDao.getActive()?.let {
-        ActiveSession(it.id, it.profileId, it.startedAt, it.emergencyUnlockAt)
+        ActiveSession(it.id, it.profileId, it.startedAt, it.emergencyUnlockAt, it.autoEndMinutes)
     }
 
-    override suspend fun start(profileId: Long): Long {
-        sessionDao.getActive()?.let { return it.id }
-        return sessionDao.insert(
+    override suspend fun start(profileId: Long): Long = startLock.withLock {
+        val active = sessionDao.getActive()
+        if (active != null) return@withLock active.id
+
+        val profile = checkNotNull(profileDao.getById(profileId)) { "El perfil $profileId no existe" }
+        val packages = profileDao.blockedPackages(profileId)
+        sessionDao.insert(
             SessionEntity(
                 profileId = profileId,
                 startedAt = now(),
                 endedAt = null,
                 endReason = null,
-                emergencyUnlockAt = null
+                emergencyUnlockAt = null,
+                profileName = profile.name,
+                blockedPackagesCsv = packages.distinct().sorted().joinToString(","),
+                blockedDomainsCsv = profile.blockedDomainsCsv,
+                guardSystemSettings = profile.guardSystemSettings,
+                blockWebDomains = profile.blockWebDomains,
+                autoEndMinutes = profile.autoEndMinutes
             )
         )
     }

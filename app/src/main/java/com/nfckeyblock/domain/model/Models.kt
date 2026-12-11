@@ -48,7 +48,8 @@ data class ActiveSession(
     val profileId: Long,
     val startedAt: Long,
     /** Instante a partir del cual el desbloqueo de emergencia queda disponible; null = no solicitado. */
-    val emergencyUnlockAt: Long? = null
+    val emergencyUnlockAt: Long? = null,
+    val autoEndMinutes: Int = 0
 )
 
 /**
